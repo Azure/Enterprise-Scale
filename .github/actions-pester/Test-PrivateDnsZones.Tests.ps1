@@ -5,6 +5,9 @@
 
 BeforeDiscovery {
     $zoneWiring = @(
+        # Azure/Azure-Landing-Zones#446: the OpenAI and AI Services zones of Cognitive Services private endpoints.
+        @{ Key = 'azureOpenAIPrivateDnsZoneId'; Zone = 'privatelink.openai.azure.com'; OptIn = $false }
+        @{ Key = 'azureAIServicesPrivateDnsZoneId'; Zone = 'privatelink.services.ai.azure.com'; OptIn = $false }
         @{ Key = 'azureBotServiceTokenPrivateDnsZoneId'; Zone = 'privatelink.token.botframework.com'; OptIn = $false }
         @{ Key = 'azureSqlServerPrivateDnsZoneId'; Zone = 'privatelink.database.windows.net'; OptIn = $false }
         @{ Key = 'azureApiManagementPrivateDnsZoneId'; Zone = 'privatelink.azure-api.net'; OptIn = $false }
@@ -67,8 +70,10 @@ Describe 'Private DNS zone wiring <Key>' -ForEach $zoneWiring {
         $initiative.properties.parameters.dnsZoneNames.defaultValue[$Key] | Should -Be ($OptIn ? '' : $Zone)
     }
 
-    It 'is passed by the Portal assignment and the zone is created by the Portal hub' {
-        $assignment.variables.policyParameterMapping[$Key] | Should -Be "[concat(variables('baseId'), '$Zone')]"
+    It 'is passed by the Portal assignment only if the Portal hub creates the zone' {
+        # contains() only: an empty list (no zones created, or the Library generating its assignment from this
+        # template) passes '' instead of the ID of a zone that may not exist, so the reference stays disabled.
+        $assignment.variables.policyParameterMapping[$Key] | Should -Be "[if(contains(parameters('privateDnsZonesToDeploy'), '$Zone'), concat(variables('baseId'), '$Zone'), '')]"
         $assignedParameters[$Key].value | Should -Be "[variables('policyParameterMapping').$Key]"
         foreach ($list in $hubZoneLists) {
             $list.Text | Should -Match ([regex]::Escape('"' + $Zone + '"')) -Because $list.Path
@@ -286,6 +291,29 @@ Describe 'Deploy-Private-DNS-Zones invariants' {
         foreach ($name in $assignment.variables.policyParameterMapping.Keys) { $assignedParameters.Keys | Should -Contain $name }
     }
 
+    It 'has a Private DNS assignment template in every cloud that accepts the parameters eslzArm.json passes' {
+        # eslzArm.json selects the template by cloud (US Gov: gov/fairfaxDINE-...). ARM rejects a nested deployment
+        # that passes a parameter its template does not declare.
+        $eslzArm = Get-RepoJson 'eslzArm/eslzArm.json'
+        $templates = $eslzArm.variables.azPrivateDnsPolicyAssignmentMapping
+        $deployments = @($eslzArm.resources | Where-Object { $_.properties.templateLink.uri -eq "[variables('deploymentUris').privateDnsZonePolicyAssignment]" })
+        $templates.Count | Should -BeGreaterThan 1
+        $deployments.Count | Should -BeGreaterThan 0
+        $problems = foreach ($path in $templates.Values) {
+            $declared = (Get-RepoJson "eslzArm/$path").parameters
+            foreach ($deployment in $deployments) {
+                $passed = $deployment.properties.parameters
+                foreach ($name in $passed.Keys) {
+                    if (-not $declared.ContainsKey($name)) { "$path does not declare $name" }
+                }
+                foreach ($name in $declared.Keys) {
+                    if (-not $declared[$name].ContainsKey('defaultValue') -and -not $passed.ContainsKey($name)) { "$path requires $name, which eslzArm.json does not pass" }
+                }
+            }
+        }
+        @($problems).Count | Should -Be 0 -Because ($problems -join '; ')
+    }
+
     It 'defines every dnsZoneNames entry that a reference reads' {
         $names = $initiative.properties.parameters.dnsZoneNames.defaultValue
         $missing = foreach ($reference in $initiative.properties.policyDefinitions) {
@@ -353,8 +381,8 @@ Describe 'Audit-PrivateLinkDnsZones' {
         ($assignmentZones -join ',') | Should -Be ($definitionZones -join ',')
     }
 
-    It 'audits the OpenAI, AI Services, Cosmos DB for PostgreSQL and Static Web Apps partition zones' {
-        $expected = @('privatelink.openai.azure.com', 'privatelink.services.ai.azure.com', 'privatelink.postgres.cosmos.azure.com') +
+    It 'audits the OpenAI, AI Services, Cosmos DB for PostgreSQL, Power BI Power Query and Static Web Apps partition zones' {
+        $expected = @('privatelink.openai.azure.com', 'privatelink.services.ai.azure.com', 'privatelink.postgres.cosmos.azure.com', 'privatelink.prod.powerquery.microsoft.com') +
             @(1..5 | ForEach-Object { "privatelink.$_.azurestaticapps.net" })
         foreach ($zone in $expected) { $definitionZones | Should -Contain $zone }
     }
