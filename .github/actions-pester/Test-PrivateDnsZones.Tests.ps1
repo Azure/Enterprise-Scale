@@ -22,7 +22,9 @@ BeforeDiscovery {
         @{ Key = 'azureHealthDataServicesDicomPrivateDnsZoneId'; Zone = 'privatelink.dicom.azurehealthcareapis.com'; OptIn = $false }
         @{ Key = 'azurePowerBIAnalysisPrivateDnsZoneId'; Zone = 'privatelink.analysis.windows.net'; OptIn = $false }
         @{ Key = 'azurePowerBIDedicatedPrivateDnsZoneId'; Zone = 'privatelink.pbidedicated.windows.net'; OptIn = $false }
-        # Opt-in in dnsZoneNames mode (default entry ''): the Terraform and Bicep hub modules do not create this zone.
+        # Opt-in in dnsZoneNames mode (default entry ''): the Terraform and Bicep hub modules do not create this zone. In
+        # explicit-ID mode, it gets a placeholder ID in the Library assignment like the other zones; the initiative
+        # parameter description tells consumers to set it to '' if they don't create the zone.
         @{ Key = 'azurePowerBIPowerQueryPrivateDnsZoneId'; Zone = 'privatelink.prod.powerquery.microsoft.com'; OptIn = $true }
     )
     $genericSlots = @(
@@ -71,13 +73,20 @@ Describe 'Private DNS zone wiring <Key>' -ForEach $zoneWiring {
     }
 
     It 'is passed by the Portal assignment only if the Portal hub creates the zone' {
-        # contains() only: an empty list (no zones created, or the Library generating its assignment from this
-        # template) passes '' instead of the ID of a zone that may not exist, so the reference stays disabled.
+        # contains() only: an empty list (no zones created) passes '' instead of the ID of a zone that may not exist,
+        # so the reference stays disabled.
         $assignment.variables.policyParameterMapping[$Key] | Should -Be "[if(contains(parameters('privateDnsZonesToDeploy'), '$Zone'), concat(variables('baseId'), '$Zone'), '')]"
         $assignedParameters[$Key].value | Should -Be "[variables('policyParameterMapping').$Key]"
         foreach ($list in $hubZoneLists) {
             $list.Text | Should -Match ([regex]::Escape('"' + $Zone + '"')) -Because $list.Path
         }
+    }
+
+    It 'is in the default zone list of the assignment template' {
+        # The default applies when no list is passed: the Azure Landing Zones Library generates its assignment from
+        # this template that way, so every zone ID, including the opt-in one, gets a placeholder ID like the zone IDs of
+        # earlier versions.
+        $assignment.parameters.privateDnsZonesToDeploy.defaultValue | Should -Contain $Zone
     }
 }
 
@@ -312,6 +321,14 @@ Describe 'Deploy-Private-DNS-Zones invariants' {
             }
         }
         @($problems).Count | Should -Be 0 -Because ($problems -join '; ')
+    }
+
+    It 'is passed the zones the Portal creates by every eslzArm.json deployment of the Private DNS assignment' {
+        # Otherwise the template default zone list would pass the IDs of zones that the Portal does not create.
+        $eslzArm = Get-RepoJson 'eslzArm/eslzArm.json'
+        $deployments = @($eslzArm.resources | Where-Object { $_.properties.templateLink.uri -eq "[variables('deploymentUris').privateDnsZonePolicyAssignment]" })
+        $deployments.Count | Should -BeGreaterThan 0
+        foreach ($deployment in $deployments) { $deployment.properties.parameters.Keys | Should -Contain 'privateDnsZonesToDeploy' }
     }
 
     It 'defines every dnsZoneNames entry that a reference reads' {
