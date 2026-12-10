@@ -8,7 +8,7 @@
   "displayName": "Configure Azure PaaS services to use private DNS zones",
   "description": "This policy initiative is a group of policies that ensures private endpoints to Azure PaaS services are integrated with Azure Private DNS zones",
   "metadata": {
-   "version": "2.6.3",
+   "version": "2.7.0",
    "category": "Network",
    "source": "https://github.com/Azure/Enterprise-Scale/",
    "alzCloudEnvironments": [
@@ -21,7 +21,7 @@
     "defaultValue": "",
     "metadata": {
      "displayName": "Subscription Id",
-     "description": "The subscription id where the private DNS zones are deployed. If this is specified, it will override any individual private DNS zone resource ids specified."
+     "description": "The subscription id where the private DNS zones are deployed. If this is specified, it will override any individual private DNS zone resource ids specified, except azureEventHubNamespacePartitionedPrivateDnsZoneId and azureServiceBusNamespacePartitionedPrivateDnsZoneId, which are always used as passed."
     }
    },
    "dnsZoneResourceGroupName": {
@@ -701,6 +701,15 @@
      "description": "Private DNS Zone Identifier"
     }
    },
+   "azureEventHubNamespacePartitionedPrivateDnsZoneId": {
+    "type": "string",
+    "defaultValue": "",
+    "metadata": {
+     "displayName": "azureEventHubNamespacePartitionedPrivateDnsZoneId",
+     "strongType": "Microsoft.Network/privateDnsZones",
+     "description": "Private DNS Zone Identifier of privatelink.eventhubs.azure.net, the zone of the partitioned DNS names of Event Hubs namespaces (https://learn.microsoft.com/azure/event-hubs/partitioned-dns). Optional: Event Hubs private endpoints are linked to this zone, in addition to privatelink.servicebus.windows.net, only if you pass its ID. Used as passed in both modes: dnsZoneSubscriptionId doesn't override it and dnsZoneNames has no entry for it. Pass the ID once the zone exists: the ID of a zone that doesn't exist makes the Event Hubs private DNS zone group deployment fail."
+    }
+   },
    "azureMachineLearningWorkspacePrivateDnsZoneId": {
     "type": "string",
     "defaultValue": "",
@@ -725,7 +734,16 @@
     "metadata": {
      "displayName": "azureServiceBusNamespacePrivateDnsZoneId",
      "strongType": "Microsoft.Network/privateDnsZones",
-     "description": "Private DNS Zone Identifier"
+     "description": "Private DNS Zone Identifier. Also used for Azure Relay and Azure Notification Hubs private endpoints, which use the same zone, privatelink.servicebus.windows.net."
+    }
+   },
+   "azureServiceBusNamespacePartitionedPrivateDnsZoneId": {
+    "type": "string",
+    "defaultValue": "",
+    "metadata": {
+     "displayName": "azureServiceBusNamespacePartitionedPrivateDnsZoneId",
+     "strongType": "Microsoft.Network/privateDnsZones",
+     "description": "Private DNS Zone Identifier of privatelink.servicebus.azure.net, the zone of the partitioned DNS names of Service Bus namespaces (https://learn.microsoft.com/azure/event-hubs/partitioned-dns). Optional: Service Bus private endpoints are linked to this zone, in addition to privatelink.servicebus.windows.net, only if you pass its ID. Used as passed in both modes: dnsZoneSubscriptionId doesn't override it and dnsZoneNames has no entry for it. Pass the ID once the zone exists: the ID of a zone that doesn't exist makes the Service Bus private DNS zone group deployment fail."
     }
    },
    "azureCognitiveSearchPrivateDnsZoneId": {
@@ -1746,14 +1764,32 @@
    },
    {
     "policyDefinitionReferenceId": "DINE-Private-DNS-Azure-EventHubNamespace",
-    "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/ed66d4f5-8220-45dc-ab4a-20d1749c74e6",
+    "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/contoso/providers/Microsoft.Authorization/policyDefinitions/Deploy-Private-DNS-Generic-MultiZone",
     "definitionVersion": "1.*.*",
     "parameters": {
      "privateDnsZoneId": {
-      "value": "[[if(equals(parameters('dnsZoneSubscriptionId'), ''), parameters('azureEventHubNamespacePrivateDnsZoneId'), format('/subscriptions/{0}/resourceGroups/{1}/providers/{2}/{3}', parameters('dnsZoneSubscriptionId'), toLower(parameters('dnsZoneResourceGroupName')), parameters('dnsZoneResourceType'), replace(replace(parameters('dnsZoneNames').azureEventHubNamespacePrivateDnsZoneId, '{regionName}', parameters('dnsZoneRegion')), '{regionCode}', parameters('dnzZoneRegionShortNames')[parameters('dnsZoneRegion')])))]"
+      "value": "[[if(equals(parameters('dnsZoneSubscriptionId'), ''), parameters('azureEventHubNamespacePrivateDnsZoneId'), if(empty(parameters('dnsZoneNames').azureEventHubNamespacePrivateDnsZoneId), '', format('/subscriptions/{0}/resourceGroups/{1}/providers/{2}/{3}', parameters('dnsZoneSubscriptionId'), toLower(parameters('dnsZoneResourceGroupName')), parameters('dnsZoneResourceType'), replace(replace(parameters('dnsZoneNames').azureEventHubNamespacePrivateDnsZoneId, '{regionName}', parameters('dnsZoneRegion')), '{regionCode}', parameters('dnzZoneRegionShortNames')[parameters('dnsZoneRegion')]))))]"
+     },
+     "privateDnsZoneId2": {
+      "value": "[[parameters('azureEventHubNamespacePartitionedPrivateDnsZoneId')]"
+     },
+     "privateDnsZoneId3": {
+      "value": "[['']"
+     },
+     "privateDnsZoneId4": {
+      "value": "[['']"
+     },
+     "resourceType": {
+      "value": "Microsoft.EventHub/namespaces"
+     },
+     "groupId": {
+      "value": "namespace"
+     },
+     "location": {
+      "value": "*"
      },
      "effect": {
-      "value": "[[parameters('effect')]"
+      "value": "[[if(empty(if(equals(parameters('dnsZoneSubscriptionId'), ''), concat(parameters('azureEventHubNamespacePrivateDnsZoneId'), parameters('azureEventHubNamespacePartitionedPrivateDnsZoneId')), concat(parameters('dnsZoneNames').azureEventHubNamespacePrivateDnsZoneId, parameters('azureEventHubNamespacePartitionedPrivateDnsZoneId')))), 'Disabled', parameters('effect'))]"
      }
     },
     "groupNames": []
@@ -1777,14 +1813,32 @@
    },
    {
     "policyDefinitionReferenceId": "DINE-Private-DNS-Azure-ServiceBusNamespace",
-    "policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/f0fcf93c-c063-4071-9668-c47474bd3564",
+    "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/contoso/providers/Microsoft.Authorization/policyDefinitions/Deploy-Private-DNS-Generic-MultiZone",
     "definitionVersion": "1.*.*",
     "parameters": {
      "privateDnsZoneId": {
-      "value": "[[if(equals(parameters('dnsZoneSubscriptionId'), ''), parameters('azureServiceBusNamespacePrivateDnsZoneId'), format('/subscriptions/{0}/resourceGroups/{1}/providers/{2}/{3}', parameters('dnsZoneSubscriptionId'), toLower(parameters('dnsZoneResourceGroupName')), parameters('dnsZoneResourceType'), replace(replace(parameters('dnsZoneNames').azureServiceBusNamespacePrivateDnsZoneId, '{regionName}', parameters('dnsZoneRegion')), '{regionCode}', parameters('dnzZoneRegionShortNames')[parameters('dnsZoneRegion')])))]"
+      "value": "[[if(equals(parameters('dnsZoneSubscriptionId'), ''), parameters('azureServiceBusNamespacePrivateDnsZoneId'), if(empty(parameters('dnsZoneNames').azureServiceBusNamespacePrivateDnsZoneId), '', format('/subscriptions/{0}/resourceGroups/{1}/providers/{2}/{3}', parameters('dnsZoneSubscriptionId'), toLower(parameters('dnsZoneResourceGroupName')), parameters('dnsZoneResourceType'), replace(replace(parameters('dnsZoneNames').azureServiceBusNamespacePrivateDnsZoneId, '{regionName}', parameters('dnsZoneRegion')), '{regionCode}', parameters('dnzZoneRegionShortNames')[parameters('dnsZoneRegion')]))))]"
+     },
+     "privateDnsZoneId2": {
+      "value": "[[parameters('azureServiceBusNamespacePartitionedPrivateDnsZoneId')]"
+     },
+     "privateDnsZoneId3": {
+      "value": "[['']"
+     },
+     "privateDnsZoneId4": {
+      "value": "[['']"
+     },
+     "resourceType": {
+      "value": "Microsoft.ServiceBus/namespaces"
+     },
+     "groupId": {
+      "value": "namespace"
+     },
+     "location": {
+      "value": "*"
      },
      "effect": {
-      "value": "[[parameters('effect')]"
+      "value": "[[if(empty(if(equals(parameters('dnsZoneSubscriptionId'), ''), concat(parameters('azureServiceBusNamespacePrivateDnsZoneId'), parameters('azureServiceBusNamespacePartitionedPrivateDnsZoneId')), concat(parameters('dnsZoneNames').azureServiceBusNamespacePrivateDnsZoneId, parameters('azureServiceBusNamespacePartitionedPrivateDnsZoneId')))), 'Disabled', parameters('effect'))]"
      }
     },
     "groupNames": []
@@ -2235,6 +2289,52 @@
      },
      "effect": {
       "value": "[[if(empty(if(equals(parameters('dnsZoneSubscriptionId'), ''), concat(parameters('azurePowerBIAnalysisPrivateDnsZoneId'), parameters('azurePowerBIDedicatedPrivateDnsZoneId'), parameters('azurePowerBIPowerQueryPrivateDnsZoneId')), concat(parameters('dnsZoneNames').azurePowerBIAnalysisPrivateDnsZoneId, parameters('dnsZoneNames').azurePowerBIDedicatedPrivateDnsZoneId, parameters('dnsZoneNames').azurePowerBIPowerQueryPrivateDnsZoneId))), 'Disabled', parameters('effect'))]"
+     }
+    },
+    "groupNames": []
+   },
+   {
+    "policyDefinitionReferenceId": "DINE-Private-DNS-Azure-RelayNamespace",
+    "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/contoso/providers/Microsoft.Authorization/policyDefinitions/Deploy-Private-DNS-Generic",
+    "definitionVersion": "1.*.*",
+    "parameters": {
+     "privateDnsZoneId": {
+      "value": "[[if(equals(parameters('dnsZoneSubscriptionId'), ''), parameters('azureServiceBusNamespacePrivateDnsZoneId'), if(empty(parameters('dnsZoneNames').azureServiceBusNamespacePrivateDnsZoneId), '', format('/subscriptions/{0}/resourceGroups/{1}/providers/{2}/{3}', parameters('dnsZoneSubscriptionId'), toLower(parameters('dnsZoneResourceGroupName')), parameters('dnsZoneResourceType'), replace(replace(parameters('dnsZoneNames').azureServiceBusNamespacePrivateDnsZoneId, '{regionName}', parameters('dnsZoneRegion')), '{regionCode}', parameters('dnzZoneRegionShortNames')[parameters('dnsZoneRegion')]))))]"
+     },
+     "resourceType": {
+      "value": "Microsoft.Relay/namespaces"
+     },
+     "groupId": {
+      "value": "namespace"
+     },
+     "location": {
+      "value": "*"
+     },
+     "effect": {
+      "value": "[[if(empty(if(equals(parameters('dnsZoneSubscriptionId'), ''), parameters('azureServiceBusNamespacePrivateDnsZoneId'), parameters('dnsZoneNames').azureServiceBusNamespacePrivateDnsZoneId)), 'Disabled', parameters('effect'))]"
+     }
+    },
+    "groupNames": []
+   },
+   {
+    "policyDefinitionReferenceId": "DINE-Private-DNS-Azure-NotificationHubsNamespace",
+    "policyDefinitionId": "/providers/Microsoft.Management/managementGroups/contoso/providers/Microsoft.Authorization/policyDefinitions/Deploy-Private-DNS-Generic",
+    "definitionVersion": "1.*.*",
+    "parameters": {
+     "privateDnsZoneId": {
+      "value": "[[if(equals(parameters('dnsZoneSubscriptionId'), ''), parameters('azureServiceBusNamespacePrivateDnsZoneId'), if(empty(parameters('dnsZoneNames').azureServiceBusNamespacePrivateDnsZoneId), '', format('/subscriptions/{0}/resourceGroups/{1}/providers/{2}/{3}', parameters('dnsZoneSubscriptionId'), toLower(parameters('dnsZoneResourceGroupName')), parameters('dnsZoneResourceType'), replace(replace(parameters('dnsZoneNames').azureServiceBusNamespacePrivateDnsZoneId, '{regionName}', parameters('dnsZoneRegion')), '{regionCode}', parameters('dnzZoneRegionShortNames')[parameters('dnsZoneRegion')]))))]"
+     },
+     "resourceType": {
+      "value": "Microsoft.NotificationHubs/namespaces"
+     },
+     "groupId": {
+      "value": "namespace"
+     },
+     "location": {
+      "value": "*"
+     },
+     "effect": {
+      "value": "[[if(empty(if(equals(parameters('dnsZoneSubscriptionId'), ''), parameters('azureServiceBusNamespacePrivateDnsZoneId'), parameters('dnsZoneNames').azureServiceBusNamespacePrivateDnsZoneId)), 'Disabled', parameters('effect'))]"
      }
     },
     "groupNames": []

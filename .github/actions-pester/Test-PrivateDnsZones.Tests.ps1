@@ -1,7 +1,8 @@
 # Static contract tests for the private DNS coverage added to Deploy-Private-DNS-Zones for Azure/Azure-Landing-Zones#461:
 # Bot Service Token (built-in 6a4e6f44), Deploy-Private-DNS-Generic slots for services without a built-in policy,
 # and Deploy-Private-DNS-Generic-MultiZone slots for services that need several private DNS zones.
-# Also covers Deploy-Private-DNS-CognitiveServices (Azure/Azure-Landing-Zones#446) and the Audit-PeDnsZones zone list.
+# Also covers Deploy-Private-DNS-CognitiveServices (Azure/Azure-Landing-Zones#446), the partitioned DNS zones of Event Hubs
+# and Service Bus (Azure/Azure-Landing-Zones#4359) and the Audit-PeDnsZones zone list.
 
 BeforeDiscovery {
     $zoneWiring = @(
@@ -27,6 +28,18 @@ BeforeDiscovery {
         # parameter description tells consumers to set it to '' if they don't create the zone.
         @{ Key = 'azurePowerBIPowerQueryPrivateDnsZoneId'; Zone = 'privatelink.prod.powerquery.microsoft.com'; OptIn = $true }
     )
+    # Azure/Azure-Landing-Zones#4359: the partitioned DNS zones of Event Hubs and Service Bus. Opt-in like Power Query, because
+    # the Terraform and Bicep hub modules do not create them yet, but through the zone ID parameter only, in both modes.
+    $partitionedZones = @(
+        @{
+            Key = 'azureEventHubNamespacePartitionedPrivateDnsZoneId'; Zone = 'privatelink.eventhubs.azure.net'
+            ReferenceId = 'DINE-Private-DNS-Azure-EventHubNamespace'; LegacyKey = 'azureEventHubNamespacePrivateDnsZoneId'
+        }
+        @{
+            Key = 'azureServiceBusNamespacePartitionedPrivateDnsZoneId'; Zone = 'privatelink.servicebus.azure.net'
+            ReferenceId = 'DINE-Private-DNS-Azure-ServiceBusNamespace'; LegacyKey = 'azureServiceBusNamespacePrivateDnsZoneId'
+        }
+    )
     $genericSlots = @(
         @{ Reference = 'DINE-Private-DNS-Azure-SqlServer'; Key = 'azureSqlServerPrivateDnsZoneId'; ResourceType = 'Microsoft.Sql/servers'; GroupId = 'sqlServer' }
         @{ Reference = 'DINE-Private-DNS-Azure-ApiManagement'; Key = 'azureApiManagementPrivateDnsZoneId'; ResourceType = 'Microsoft.ApiManagement/service'; GroupId = 'Gateway' }
@@ -37,6 +50,10 @@ BeforeDiscovery {
         @{ Reference = 'DINE-Private-DNS-Azure-ManagedHSM'; Key = 'azureManagedHSMPrivateDnsZoneId'; ResourceType = 'Microsoft.KeyVault/managedHSMs'; GroupId = 'managedhsm' }
         @{ Reference = 'DINE-Private-DNS-Azure-Purview-Account'; Key = 'azurePurviewAccountPrivateDnsZoneId'; ResourceType = 'Microsoft.Purview/accounts'; GroupId = 'account' }
         @{ Reference = 'DINE-Private-DNS-Azure-Purview-Portal'; Key = 'azurePurviewPortalPrivateDnsZoneId'; ResourceType = 'Microsoft.Purview/accounts'; GroupId = 'portal' }
+        # Azure/Azure-Landing-Zones#4359: Relay and Notification Hubs private endpoints also use the group ID 'namespace' and
+        # privatelink.servicebus.windows.net. The Event Hubs and Service Bus built-ins covered them; these keep that coverage.
+        @{ Reference = 'DINE-Private-DNS-Azure-RelayNamespace'; Key = 'azureServiceBusNamespacePrivateDnsZoneId'; ResourceType = 'Microsoft.Relay/namespaces'; GroupId = 'namespace' }
+        @{ Reference = 'DINE-Private-DNS-Azure-NotificationHubsNamespace'; Key = 'azureServiceBusNamespacePrivateDnsZoneId'; ResourceType = 'Microsoft.NotificationHubs/namespaces'; GroupId = 'namespace' }
     )
 }
 
@@ -87,6 +104,36 @@ Describe 'Private DNS zone wiring <Key>' -ForEach $zoneWiring {
         # this template that way, so every zone ID, including the opt-in one, gets a placeholder ID like the zone IDs of
         # earlier versions.
         $assignment.parameters.privateDnsZonesToDeploy.defaultValue | Should -Contain $Zone
+    }
+}
+
+Describe 'Partitioned DNS zone <Key>' -ForEach $partitionedZones {
+    It 'is an optional zone ID parameter without a dnsZoneNames entry' {
+        # A dnsZoneNames entry would break the custom dnsZoneNames objects of earlier versions (see 'keeps the
+        # dnsZoneNames entries of 2.6.2'), so both modes use the zone ID parameter as passed.
+        $parameter = $initiative.properties.parameters[$Key]
+        $parameter.type | Should -Be 'string'
+        $parameter.defaultValue | Should -Be ''
+        $parameter.metadata.strongType | Should -Be 'Microsoft.Network/privateDnsZones'
+        $initiative.properties.parameters.dnsZoneNames.defaultValue.ContainsKey($Key) | Should -BeFalse
+    }
+
+    It 'is the second zone of the MultiZone reference in both modes' {
+        $reference = (Get-Reference $ReferenceId)[0]
+        $reference.parameters.privateDnsZoneId2.value | Should -Be "[[parameters('$Key')]"
+        $reference.parameters.effect.value | Should -Be ("[[if(empty(if(equals(parameters('dnsZoneSubscriptionId'), ''), concat(parameters('$LegacyKey'), parameters('$Key')), " +
+            "concat(parameters('dnsZoneNames').$LegacyKey, parameters('$Key')))), 'Disabled', parameters('effect'))]")
+    }
+
+    It 'is passed by the Portal assignment if the Portal hub creates the zone, and as an empty string by the Library assignment' {
+        $assignment.variables.policyParameterMapping[$Key] | Should -Be "[if(contains(parameters('privateDnsZonesToDeploy'), '$Zone'), concat(variables('baseId'), '$Zone'), '')]"
+        $assignedParameters[$Key].value | Should -Be "[variables('policyParameterMapping').$Key]"
+        foreach ($listPath in 'eslzArm/eslz-portal.json', 'eslzArm/eslzArm.test.param.hns.json') {
+            ($hubZoneLists | Where-Object Path -EQ $listPath).Text | Should -Match ([regex]::Escape('"' + $Zone + '"')) -Because $listPath
+        }
+        # The Library generates its assignment with the default zone list: without the zone it passes '' instead of a
+        # placeholder ID, which would make the zone group deployments fail until replaced.
+        $assignment.parameters.privateDnsZonesToDeploy.defaultValue | Should -Not -Contain $Zone
     }
 }
 
@@ -165,6 +212,21 @@ Describe 'Deploy-Private-DNS-Generic-MultiZone' {
                 ResourceType = 'Microsoft.PowerBI/privateLinkServicesForPowerBI'
                 GroupId = 'tenant'
                 Keys = @('azurePowerBIAnalysisPrivateDnsZoneId', 'azurePowerBIDedicatedPrivateDnsZoneId', 'azurePowerBIPowerQueryPrivateDnsZoneId')
+            }
+            @{
+                Reference = 'DINE-Private-DNS-Azure-EventHubNamespace'
+                ResourceType = 'Microsoft.EventHub/namespaces'
+                GroupId = 'namespace'
+                Keys = @('azureEventHubNamespacePrivateDnsZoneId')
+                # The partitioned DNS zone, by zone ID only (see 'Partitioned DNS zone <Key>').
+                ZoneIdOnly = 'privateDnsZoneId2'
+            }
+            @{
+                Reference = 'DINE-Private-DNS-Azure-ServiceBusNamespace'
+                ResourceType = 'Microsoft.ServiceBus/namespaces'
+                GroupId = 'namespace'
+                Keys = @('azureServiceBusNamespacePrivateDnsZoneId')
+                ZoneIdOnly = 'privateDnsZoneId2'
             }
         )
     }
@@ -256,6 +318,7 @@ Describe 'Deploy-Private-DNS-Generic-MultiZone' {
             $reference.parameters.effect.value | Should -Match "'Disabled', parameters\('effect'\)"
             for ($i = 0; $i -lt $zoneParameters.Count; $i++) {
                 if ($i -ge $slot.Keys.Count) {
+                    if ($slot.ZoneIdOnly -eq $zoneParameters[$i]) { continue }
                     # Unused slots evaluate to '': alzlib needs every assignPermissions parameter and cannot parse "".
                     $reference.parameters[$zoneParameters[$i]].value | Should -Be "[['']"
                     continue
@@ -351,6 +414,59 @@ Describe 'Deploy-Private-DNS-Zones invariants' {
         @($missing).Count | Should -Be 0 -Because ($missing -join '; ')
     }
 
+    It 'keeps the dnsZoneNames entries of 2.6.2' {
+        # A custom dnsZoneNames object replaces the default as a whole, so a reference that reads an entry added later
+        # cannot be evaluated with an object written for an earlier version. Azure Policy then denies the requests in the
+        # assignment scope that the reference applies to (InvalidPolicyParameters): for this initiative, every private
+        # endpoint. alzlib (goarmfunctions v0.3.0) cannot evaluate contains() to guard such a read: add a zone as a zone
+        # ID parameter that both modes use as passed instead, like azureEventHubNamespacePartitionedPrivateDnsZoneId.
+        $entries262 = @(
+            'azureAcrPrivateDnsZoneId', 'azureAcrDataPrivateDnsZoneId', 'azureAIServicesPrivateDnsZoneId',
+            'azureApiManagementPrivateDnsZoneId', 'azureAppPrivateDnsZoneId', 'azureAppServicesPrivateDnsZoneId',
+            'azureArcGuestconfigurationPrivateDnsZoneId', 'azureArcHybridResourceProviderPrivateDnsZoneId',
+            'azureArcKubernetesConfigurationPrivateDnsZoneId', 'azureAsrPrivateDnsZoneId',
+            'azureAutomationDSCHybridPrivateDnsZoneId', 'azureAutomationWebhookPrivateDnsZoneId',
+            'azureBatchPrivateDnsZoneId', 'azureBotServicePrivateDnsZoneId',
+            'azureBotServiceTokenPrivateDnsZoneId', 'azureCognitiveSearchPrivateDnsZoneId',
+            'azureCognitiveServicesPrivateDnsZoneId', 'azureCosmosCassandraPrivateDnsZoneId',
+            'azureCosmosGremlinPrivateDnsZoneId', 'azureCosmosMongoPrivateDnsZoneId',
+            'azureCosmosPostgreSQLPrivateDnsZoneId', 'azureCosmosSQLPrivateDnsZoneId',
+            'azureCosmosTablePrivateDnsZoneId', 'azureDataExplorerPrivateDnsZoneId',
+            'azureDataFactoryPortalPrivateDnsZoneId', 'azureDataFactoryPrivateDnsZoneId',
+            'azureDatabricksPrivateDnsZoneId', 'azureDigitalTwinsPrivateDnsZoneId',
+            'azureDiskAccessPrivateDnsZoneId', 'azureEventGridDomainsPrivateDnsZoneId',
+            'azureEventGridTopicsPrivateDnsZoneId', 'azureEventHubNamespacePrivateDnsZoneId',
+            'azureFilePrivateDnsZoneId', 'azureHDInsightPrivateDnsZoneId',
+            'azureHealthDataServicesDicomPrivateDnsZoneId', 'azureHealthDataServicesPrivateDnsZoneId',
+            'azureIotCentralPrivateDnsZoneId', 'azureIotDeviceupdatePrivateDnsZoneId',
+            'azureIotHubsPrivateDnsZoneId', 'azureIotPrivateDnsZoneId', 'azureKeyVaultPrivateDnsZoneId',
+            'azureKubernetesManagementPrivateDnsZoneId', 'azureMachineLearningWorkspacePrivateDnsZoneId',
+            'azureMachineLearningWorkspaceSecondPrivateDnsZoneId', 'azureManagedGrafanaWorkspacePrivateDnsZoneId',
+            'azureManagedHSMPrivateDnsZoneId', 'azureMediaServicesKeyPrivateDnsZoneId',
+            'azureMediaServicesLivePrivateDnsZoneId', 'azureMediaServicesStreamPrivateDnsZoneId',
+            'azureMigratePrivateDnsZoneId', 'azureMonitorPrivateDnsZoneId1', 'azureMonitorPrivateDnsZoneId2',
+            'azureMonitorPrivateDnsZoneId3', 'azureMonitorPrivateDnsZoneId4', 'azureMonitorPrivateDnsZoneId5',
+            'azureMySQLPrivateDnsZoneId', 'azureOpenAIPrivateDnsZoneId', 'azurePostgreSQLPrivateDnsZoneId',
+            'azurePowerBIAnalysisPrivateDnsZoneId', 'azurePowerBIDedicatedPrivateDnsZoneId',
+            'azurePowerBIPowerQueryPrivateDnsZoneId', 'azurePurviewAccountPrivateDnsZoneId',
+            'azurePurviewPortalPrivateDnsZoneId', 'azureRedisCachePrivateDnsZoneId',
+            'azureManagedRedisPrivateDnsZoneId', 'azureServiceBusNamespacePrivateDnsZoneId',
+            'azureSignalRPrivateDnsZoneId', 'azureSiteRecoveryBackupPrivateDnsZoneId',
+            'azureSiteRecoveryBlobPrivateDnsZoneId', 'azureSiteRecoveryQueuePrivateDnsZoneId',
+            'azureSqlServerPrivateDnsZoneId', 'azureStorageBlobPrivateDnsZoneId',
+            'azureStorageBlobSecPrivateDnsZoneId', 'azureStorageDFSPrivateDnsZoneId',
+            'azureStorageDFSSecPrivateDnsZoneId', 'azureStorageFilePrivateDnsZoneId',
+            'azureStorageQueuePrivateDnsZoneId', 'azureStorageQueueSecPrivateDnsZoneId',
+            'azureStorageStaticWebPrivateDnsZoneId', 'azureStorageStaticWebSecPrivateDnsZoneId',
+            'azureStorageTablePrivateDnsZoneId', 'azureStorageTableSecondaryPrivateDnsZoneId',
+            'azureSynapseDevPrivateDnsZoneId', 'azureSynapseSQLPrivateDnsZoneId',
+            'azureSynapseSQLODPrivateDnsZoneId', 'azureVirtualDesktopHostpoolPrivateDnsZoneId',
+            'azureVirtualDesktopWorkspacePrivateDnsZoneId', 'azureWebPrivateDnsZoneId'
+        )
+        $added = @($initiative.properties.parameters.dnsZoneNames.defaultValue.Keys | Where-Object { $_ -notin $entries262 })
+        $added.Count | Should -Be 0 -Because "dnsZoneNames entries added after 2.6.2: $($added -join ', ')"
+    }
+
     It 'only uses functions alzlib can evaluate in zone ID parameters' {
         # terraform-provider-alz evaluates these with alzlib (goarmfunctions v0.3.0) to create the policy role
         # assignments; any other function is a warning and the zone gets no role assignment.
@@ -374,6 +490,47 @@ Describe 'Deploy-Private-DNS-Zones invariants' {
             }
         }
         @($missing).Count | Should -Be 0 -Because ($missing -join '; ')
+    }
+}
+
+Describe 'Private endpoints with the group ID namespace' {
+    # Azure/Azure-Landing-Zones#4359. Built-ins ed66d4f5 (Event Hubs) and f0fcf93c (Service Bus) link a single zone and match
+    # the group ID 'namespace' of any resource type, so they also covered Relay and Notification Hubs. Event Hubs and
+    # Service Bus now use MultiZone references with a fixed resource type; Relay and Notification Hubs keep the legacy zone.
+    BeforeAll {
+        $namespaceSlots = @(
+            @{ Reference = 'DINE-Private-DNS-Azure-EventHubNamespace'; ResourceType = 'Microsoft.EventHub/namespaces'; LegacyKey = 'azureEventHubNamespacePrivateDnsZoneId' }
+            @{ Reference = 'DINE-Private-DNS-Azure-ServiceBusNamespace'; ResourceType = 'Microsoft.ServiceBus/namespaces'; LegacyKey = 'azureServiceBusNamespacePrivateDnsZoneId' }
+            @{ Reference = 'DINE-Private-DNS-Azure-RelayNamespace'; ResourceType = 'Microsoft.Relay/namespaces'; LegacyKey = 'azureServiceBusNamespacePrivateDnsZoneId' }
+            @{ Reference = 'DINE-Private-DNS-Azure-NotificationHubsNamespace'; ResourceType = 'Microsoft.NotificationHubs/namespaces'; LegacyKey = 'azureServiceBusNamespacePrivateDnsZoneId' }
+        )
+    }
+
+    It 'no longer uses the built-ins that match the namespace group ID of any resource type' {
+        $builtIns = @('ed66d4f5-8220-45dc-ab4a-20d1749c74e6', 'f0fcf93c-c063-4071-9668-c47474bd3564')
+        $used = @($initiative.properties.policyDefinitions | Where-Object { ($_.policyDefinitionId -split '/')[-1] -in $builtIns })
+        $used.Count | Should -Be 0 -Because (($used | ForEach-Object { $_.policyDefinitionReferenceId }) -join ', ')
+    }
+
+    It 'links the legacy zone for every resource type that uses the namespace group ID, once' {
+        $resourceTypes = @($initiative.properties.policyDefinitions |
+                Where-Object { $_.parameters.ContainsKey('groupId') -and $_.parameters.groupId.value -eq 'namespace' } |
+                ForEach-Object { $_.parameters.resourceType.value } | Sort-Object)
+        $resourceTypes | Should -Be @($namespaceSlots | ForEach-Object { $_.ResourceType } | Sort-Object)
+        foreach ($slot in $namespaceSlots) {
+            $references = Get-Reference $slot.Reference
+            $references.Count | Should -Be 1
+            $references[0].parameters.resourceType.value | Should -Be $slot.ResourceType
+            $references[0].parameters.privateDnsZoneId.value | Should -Match ([regex]::Escape("parameters('$($slot.LegacyKey)')"))
+        }
+    }
+
+    It 'keeps the legacy zone enabled by default and always passed by the Portal assignment' {
+        foreach ($key in 'azureEventHubNamespacePrivateDnsZoneId', 'azureServiceBusNamespacePrivateDnsZoneId') {
+            $initiative.properties.parameters.dnsZoneNames.defaultValue[$key] | Should -Be 'privatelink.servicebus.windows.net'
+            $assignment.variables.policyParameterMapping[$key] | Should -Be "[concat(variables('baseId'), 'privatelink.servicebus.windows.net')]"
+            $assignedParameters[$key].value | Should -Be "[variables('policyParameterMapping').$key]"
+        }
     }
 }
 
@@ -406,8 +563,9 @@ Describe 'Audit-PrivateLinkDnsZones' {
         ($assignmentZones -join ',') | Should -Be ($definitionZones -join ',')
     }
 
-    It 'audits the OpenAI, AI Services, Cosmos DB for PostgreSQL, Power BI Power Query and Static Web Apps partition zones' {
-        $expected = @('privatelink.openai.azure.com', 'privatelink.services.ai.azure.com', 'privatelink.postgres.cosmos.azure.com', 'privatelink.prod.powerquery.microsoft.com') +
+    It 'audits the OpenAI, AI Services, Cosmos DB for PostgreSQL, Power BI Power Query, Event Hubs and Service Bus partitioned DNS and Static Web Apps partition zones' {
+        $expected = @('privatelink.openai.azure.com', 'privatelink.services.ai.azure.com', 'privatelink.postgres.cosmos.azure.com', 'privatelink.prod.powerquery.microsoft.com',
+            'privatelink.eventhubs.azure.net', 'privatelink.servicebus.azure.net') +
             @(1..5 | ForEach-Object { "privatelink.$_.azurestaticapps.net" })
         foreach ($zone in $expected) { $definitionZones | Should -Contain $zone }
     }
