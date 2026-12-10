@@ -269,6 +269,14 @@ Describe 'Deploy-Private-DNS-Generic-MultiZone' {
 }
 
 Describe 'Deploy-Private-DNS-Zones invariants' {
+    It 'stays within the size that src/templates/initiatives.bicep can load' {
+        # initiatives.bicep loads this file with loadTextContent, which accepts at most 131,072 characters including line
+        # endings. Above that, bicep build fails with BCP184, followed by BCP062 errors for loadPolicySetDefinitions.
+        # The file is indented with one space to stay below the limit.
+        $length = (Get-Content -Raw (Join-Path $repoRoot 'src/resources/Microsoft.Authorization/policySetDefinitions/Deploy-Private-DNS-Zones.json')).Length
+        $length | Should -BeLessOrEqual 131072 -Because "initiatives.bicep loads it with loadTextContent (at most 131,072 characters); it has $length"
+    }
+
     It 'has unique policy definition reference IDs' {
         $duplicates = @($initiative.properties.policyDefinitions.policyDefinitionReferenceId | Group-Object | Where-Object Count -GT 1)
         $duplicates.Count | Should -Be 0 -Because ($duplicates.Name -join ', ')
