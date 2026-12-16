@@ -113,6 +113,38 @@ Describe 'Bot Service Token reference' {
     }
 }
 
+Describe 'Managed Redis reference' {
+    It 'uses the Managed Redis built-in policy with the expected parameters' {
+        $references = Get-Reference 'DINE-Private-DNS-Azure-ManagedRedis'
+        $references.Count | Should -Be 1
+        $reference = $references[0]
+        $reference.policyDefinitionId | Should -Be '/providers/Microsoft.Authorization/policyDefinitions/7473e756-98d9-4d10-9a22-8101ef32cd74'
+        $reference.definitionVersion | Should -Be '1.*.*'
+        @($reference.parameters.Keys | Sort-Object) | Should -Be @('effect', 'privateDnsZoneId')
+    }
+
+    It 'keeps Managed Redis DNS configuration optional with the expected zone name' {
+        $key = 'azureManagedRedisPrivateDnsZoneId'
+        $parameter = $initiative.properties.parameters[$key]
+        $parameter.type | Should -Be 'string'
+        $parameter.defaultValue | Should -Be ''
+        $parameter.metadata.strongType | Should -Be 'Microsoft.Network/privateDnsZones'
+        $initiative.properties.parameters.dnsZoneNames.defaultValue[$key] | Should -Be 'privatelink.redis.azure.net'
+    }
+
+    It 'preserves direct DNS IDs and skips empty centralized DNS zone names' {
+        $reference = (Get-Reference 'DINE-Private-DNS-Azure-ManagedRedis')[0]
+        $expected = "[[if(equals(parameters('dnsZoneSubscriptionId'), ''), parameters('azureManagedRedisPrivateDnsZoneId'), if(empty(parameters('dnsZoneNames').azureManagedRedisPrivateDnsZoneId), '', format('/subscriptions/{0}/resourceGroups/{1}/providers/{2}/{3}', parameters('dnsZoneSubscriptionId'), toLower(parameters('dnsZoneResourceGroupName')), parameters('dnsZoneResourceType'), replace(replace(parameters('dnsZoneNames').azureManagedRedisPrivateDnsZoneId, '{regionName}', parameters('dnsZoneRegion')), '{regionCode}', parameters('dnzZoneRegionShortNames')[parameters('dnsZoneRegion')]))))]"
+        $reference.parameters.privateDnsZoneId.value | Should -BeExactly $expected
+    }
+
+    It 'disables the policy when the selected Managed Redis DNS configuration is empty' {
+        $reference = (Get-Reference 'DINE-Private-DNS-Azure-ManagedRedis')[0]
+        $expected = "[[if(empty(if(equals(parameters('dnsZoneSubscriptionId'), ''), parameters('azureManagedRedisPrivateDnsZoneId'), parameters('dnsZoneNames').azureManagedRedisPrivateDnsZoneId)), 'Disabled', parameters('effect'))]"
+        $reference.parameters.effect.value | Should -BeExactly $expected
+    }
+}
+
 Describe 'Deploy-Private-DNS-Generic' {
     It 'matches a wildcard or an exact private endpoint location' {
         [version]$generic.properties.metadata.version | Should -BeGreaterOrEqual ([version]'2.2.0')
