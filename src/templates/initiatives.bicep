@@ -75,8 +75,8 @@ var loadPolicySetDefinitions = {
   AzureCloud: [
     loadTextContent('../resources/Microsoft.Authorization/policySetDefinitions/Deny-PublicPaaSEndpoints.json') // See AzureChinaCloud and AzureUSGovernment comments below for reasoning
     loadTextContent('../resources/Microsoft.Authorization/policySetDefinitions/Deploy-MDFC-Config_20240319.json')
-    // Deploy-Private-DNS-Zones.json is indented with one space: loadTextContent accepts at most 131,072 characters (BCP184). Test-PrivateDnsZones.Tests.ps1 checks the size.
-    loadTextContent('../resources/Microsoft.Authorization/policySetDefinitions/Deploy-Private-DNS-Zones.json') // See AzureChinaCloud and AzureUSGovernment comments below for reasoning
+    // Deploy-Private-DNS-Zones.json is loaded from a copy without insignificant whitespace: loadTextContent accepts at most 131,072 characters (BCP184). After changing it, run src/scripts/Update-MinifiedPolicySetDefinitions.ps1.
+    loadTextContent('generated/Deploy-Private-DNS-Zones.min.json') // See AzureChinaCloud and AzureUSGovernment comments below for reasoning
     loadTextContent('../resources/Microsoft.Authorization/policySetDefinitions/Enforce-Encryption-CMK_20250218.json') // See AzureChinaCloud and AzureUSGovernment comments below for reasoning
     loadTextContent('../resources/Microsoft.Authorization/policySetDefinitions/Enforce-ACSB.json') // Unable to validate if Guest Configuration is working in other clouds
     loadTextContent('../resources/Microsoft.Authorization/policySetDefinitions/Enforce-Backup.json') // Unable to validate if all Azure Site Recovery features are working in other clouds

@@ -193,6 +193,8 @@ For a policy set definition, additional code should be added inside of the `load
 > - `bicep build ./src/templates/policies.bicep --outfile ./eslzArm/managementGroupTemplates/policyDefinitions/policies.json`
 > - `bicep build ./src/templates/initiatives.bicep --outfile ./eslzArm/managementGroupTemplates/policyDefinitions/initiatives.json`
 > - `bicep build ./src/templates/roles.bicep --outfile ./eslzArm/managementGroupTemplates/roleDefinitions/customRoleDefinitions.json`
+>
+> `initiatives.bicep` loads `Deploy-Private-DNS-Zones.json` from `src/templates/generated/Deploy-Private-DNS-Zones.min.json`, a copy without insignificant whitespace, because `loadTextContent` accepts at most 131,072 characters. If you change that policy set definition, run `./src/scripts/Update-MinifiedPolicySetDefinitions.ps1` before you build `initiatives.bicep`. `Check Policy Build` fails if a copy is out of date or if a file that `initiatives.bicep` loads gets too large. To load another policy set definition from a copy, run the script with `-Name <file name without .json>` and change its `loadTextContent` path to `generated/<file name>.min.json`.
 
 Once the policy work has been completed, a pull request should be submitted to the repository:
 
