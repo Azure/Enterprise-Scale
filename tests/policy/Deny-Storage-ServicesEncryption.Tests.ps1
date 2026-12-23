@@ -27,13 +27,10 @@ Describe "Testing policy 'Deny-Storage-ServicesEncryption'" -Tag "deny-storage-s
         $definition = Get-AzPolicyDefinition | Where-Object { $_.Name -eq 'Deny-Storage-ServicesEncryption' }
         New-AzPolicyAssignment -Name "TDeny-STA-enc" -Scope $mangementGroupScope -PolicyDefinition $definition
 
-        function Get-StorageAccountResource {
+        function Get-StorageAccountBody {
             param([hashtable]$Services)
 
-            $resource = @{
-                type       = 'Microsoft.Storage/storageAccounts'
-                apiVersion = '2023-05-01'
-                name       = "alztest$(GenerateRandomString -Length 13)"
+            $body = @{
                 location   = 'uksouth'
                 kind       = 'StorageV2'
                 sku        = @{ name = 'Standard_LRS' }
@@ -45,18 +42,22 @@ Describe "Testing policy 'Deny-Storage-ServicesEncryption'" -Tag "deny-storage-s
                 }
             }
             if ($Services) {
-                $resource.properties.encryption = @{ keySource = 'Microsoft.Storage'; services = $Services }
+                $body.properties.encryption = @{ keySource = 'Microsoft.Storage'; services = $Services }
             }
-            return $resource
+            return $body
         }
 
         AzTest -ResourceGroup {
             param($ResourceGroup)
 
+            $resource = Get-StorageAccountBody
+            $resource.type = 'Microsoft.Storage/storageAccounts'
+            $resource.apiVersion = '2023-05-01'
+            $resource.name = "alztest$(GenerateRandomString -Length 13)"
             $template = @{
                 '$schema'      = 'https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#'
                 contentVersion = '1.0.0.0'
-                resources      = @(Get-StorageAccountResource)
+                resources      = @($resource)
             }
 
             $enforcementDeadline = (Get-Date).AddMinutes(20)
@@ -82,8 +83,8 @@ Describe "Testing policy 'Deny-Storage-ServicesEncryption'" -Tag "deny-storage-s
             AzTest -ResourceGroup {
                 param($ResourceGroup)
 
-                $account = Get-StorageAccountResource -Services $Services
-                $path = "$($ResourceGroup.ResourceId)/providers/$($account.type)/$($account.name)?api-version=$($account.apiVersion)"
+                $account = Get-StorageAccountBody -Services $Services
+                $path = "$($ResourceGroup.ResourceId)/providers/Microsoft.Storage/storageAccounts/alztest$(GenerateRandomString -Length 13)?api-version=2023-05-01"
                 $response = Invoke-AzRestMethod -Method PUT -Path $path -Payload (ConvertTo-Json $account -Depth 10)
 
                 $response.StatusCode | Should -Be 403
@@ -96,8 +97,8 @@ Describe "Testing policy 'Deny-Storage-ServicesEncryption'" -Tag "deny-storage-s
             AzTest -ResourceGroup {
                 param($ResourceGroup)
 
-                $account = Get-StorageAccountResource -Services @{ queue = @{ keyType = "Account" }; table = @{ keyType = "Account" } }
-                $path = "$($ResourceGroup.ResourceId)/providers/$($account.type)/$($account.name)?api-version=$($account.apiVersion)"
+                $account = Get-StorageAccountBody -Services @{ queue = @{ keyType = "Account" }; table = @{ keyType = "Account" } }
+                $path = "$($ResourceGroup.ResourceId)/providers/Microsoft.Storage/storageAccounts/alztest$(GenerateRandomString -Length 13)?api-version=2023-05-01"
                 $response = Invoke-AzRestMethod -Method PUT -Path $path -Payload (ConvertTo-Json $account -Depth 10)
 
                 $response.StatusCode | Should -BeIn 200, 202 -Because $response.Content
