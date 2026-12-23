@@ -110,6 +110,8 @@ Describe "Testing policy 'Deny-Storage-ServicesEncryption'" -Tag "deny-storage-s
                 } while ($created.properties.provisioningState -ne 'Succeeded' -and (Get-Date) -lt $provisioningDeadline)
 
                 $created.properties.provisioningState | Should -Be 'Succeeded'
+                $created.properties.encryption.services.blob.enabled | Should -BeTrue
+                $created.properties.encryption.services.file.enabled | Should -BeTrue
                 $created.properties.encryption.services.queue.keyType | Should -Be 'Account'
                 $created.properties.encryption.services.table.keyType | Should -Be 'Account'
             }
