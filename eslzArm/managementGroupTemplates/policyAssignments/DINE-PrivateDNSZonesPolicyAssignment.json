@@ -48,7 +48,7 @@
                 "privatelink.prod.powerquery.microsoft.com"
             ],
             "metadata": {
-                "description": "Private DNS zones created in the hub. The zone IDs added in Deploy-Private-DNS-Zones 2.6.0 (for example privatelink.openai.azure.com and privatelink.database.windows.net) are only passed for the zones in this list, so an empty list passes none of them and their references stay disabled. The zone IDs of earlier versions are always passed. eslzArm.json always passes the zones the Portal creates; the default applies only when no list is passed, as in the Azure Landing Zones Library assignment generated from this template. It contains every zone of these parameters, so the Library gets placeholder IDs for all of them, as for the zone IDs of earlier versions. privatelink.prod.powerquery.microsoft.com is optional because not every hub module creates it: deployments that pass zone IDs without creating it set azurePowerBIPowerQueryPrivateDnsZoneId to ''."
+                "description": "Private DNS zones created in the hub. The zone IDs added in Deploy-Private-DNS-Zones 2.6.0 and later (for example privatelink.openai.azure.com, privatelink.database.windows.net and the partitioned DNS zones privatelink.eventhubs.azure.net and privatelink.servicebus.azure.net) are only passed for the zones in this list, so an empty list passes none of them and their references stay disabled or skip those zones. The zone IDs of earlier versions are always passed. eslzArm.json always passes the zones the Portal creates; the default applies only when no list is passed, as in the Azure Landing Zones Library assignment generated from this template. It contains every zone of these parameters except the partitioned DNS zones, so the Library gets placeholder IDs for them, as for the zone IDs of earlier versions, and '' for azureEventHubNamespacePartitionedPrivateDnsZoneId and azureServiceBusNamespacePartitionedPrivateDnsZoneId: the partitioned DNS zones are opt-in and are linked once these parameters are set to the zone IDs. privatelink.prod.powerquery.microsoft.com is optional because not every hub module creates it: deployments that pass zone IDs without creating it set azurePowerBIPowerQueryPrivateDnsZoneId to ''."
             }
         },
         "location": {
@@ -195,9 +195,11 @@
             "azureManagedRedisPrivateDnsZoneId": "[concat(variables('baseId'), 'privatelink.redis.azure.net')]",
             "azureAcrPrivateDnsZoneId": "[concat(variables('baseId'), 'privatelink.azurecr.io')]",
             "azureEventHubNamespacePrivateDnsZoneId": "[concat(variables('baseId'), 'privatelink.servicebus.windows.net')]",
+            "azureEventHubNamespacePartitionedPrivateDnsZoneId": "[if(contains(parameters('privateDnsZonesToDeploy'), 'privatelink.eventhubs.azure.net'), concat(variables('baseId'), 'privatelink.eventhubs.azure.net'), '')]",
             "azureMachineLearningWorkspacePrivateDnsZoneId": "[concat(variables('baseId'), 'privatelink.api.azureml.ms')]",
             "azureMachineLearningWorkspaceSecondPrivateDnsZoneId" : "[concat(variables('baseId'), 'privatelink.notebooks.azure.net')]",
             "azureServiceBusNamespacePrivateDnsZoneId": "[concat(variables('baseId'), 'privatelink.servicebus.windows.net')]",
+            "azureServiceBusNamespacePartitionedPrivateDnsZoneId": "[if(contains(parameters('privateDnsZonesToDeploy'), 'privatelink.servicebus.azure.net'), concat(variables('baseId'), 'privatelink.servicebus.azure.net'), '')]",
             "azureCognitiveSearchPrivateDnsZoneId": "[concat(variables('baseId'), 'privatelink.search.windows.net')]",
             "azureBotServicePrivateDnsZoneId": "[concat(variables('baseId'), 'privatelink.directline.botframework.com')]",
             "azureBotServiceTokenPrivateDnsZoneId": "[if(contains(parameters('privateDnsZonesToDeploy'), 'privatelink.token.botframework.com'), concat(variables('baseId'), 'privatelink.token.botframework.com'), '')]",
@@ -423,6 +425,9 @@
                     "azureEventHubNamespacePrivateDnsZoneId": {
                         "value": "[variables('policyParameterMapping').azureEventHubNamespacePrivateDnsZoneId]"
                     },
+                    "azureEventHubNamespacePartitionedPrivateDnsZoneId": {
+                        "value": "[variables('policyParameterMapping').azureEventHubNamespacePartitionedPrivateDnsZoneId]"
+                    },
                     "azureMachineLearningWorkspacePrivateDnsZoneId": {
                         "value": "[variables('policyParameterMapping').azureMachineLearningWorkspacePrivateDnsZoneId]"
                     },
@@ -431,6 +436,9 @@
                     },
                     "azureServiceBusNamespacePrivateDnsZoneId": {
                         "value": "[variables('policyParameterMapping').azureServiceBusNamespacePrivateDnsZoneId]"
+                    },
+                    "azureServiceBusNamespacePartitionedPrivateDnsZoneId": {
+                        "value": "[variables('policyParameterMapping').azureServiceBusNamespacePartitionedPrivateDnsZoneId]"
                     },
                     "azureCognitiveSearchPrivateDnsZoneId": {
                         "value": "[variables('policyParameterMapping').azureCognitiveSearchPrivateDnsZoneId]"
