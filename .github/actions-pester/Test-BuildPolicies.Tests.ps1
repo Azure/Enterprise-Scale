@@ -56,6 +56,41 @@ Describe 'UnitTest-BuildPolicies' {
         }
     }
 
+    Context "Check generated policy set definition copies" {
+
+        BeforeAll {
+            $templateFolder = Join-Path $PSScriptRoot '../../src/templates'
+            $copies = @(& (Join-Path $PSScriptRoot '../../src/scripts/Update-MinifiedPolicySetDefinitions.ps1') -Check)
+        }
+
+        It "Check generated copies match their sources" {
+            $copies.Count | Should -BeGreaterThan 0 -Because "src/templates/generated should hold the copies that initiatives.bicep loads"
+            $staleCopies = @($copies | Where-Object { -not $_.UpToDate } | ForEach-Object { $_.Copy })
+            $staleCopies | Should -BeNullOrEmpty -Because "initiatives.bicep loads these copies instead of their sources. Please run [` ./src/scripts/Update-MinifiedPolicySetDefinitions.ps1 `] and then [` bicep build ./src/templates/initiatives.bicep --outfile ./eslzArm/managementGroupTemplates/policyDefinitions/initiatives.json `]"
+        }
+
+        It "Check files loaded by initiatives.bicep stay within the loadTextContent limit" {
+            # loadTextContent accepts at most 131,072 characters (BCP184). Azure Resource Manager has the same limit for the string
+            # that replace() returns when it swaps the scope placeholder for a management group ID of up to 90 characters, 83 more
+            # than the placeholder, so that growth is counted too.
+            $placeholder = '/providers/Microsoft.Management/managementGroups/contoso'
+            $loadedFiles = @(Get-Content -Path (Join-Path $templateFolder 'initiatives.bicep') |
+                Where-Object { $_ -notmatch '^\s*//' } |
+                ForEach-Object { [regex]::Matches($_, "loadTextContent\('([^']+)'\)") } |
+                ForEach-Object { $_.Groups[1].Value } |
+                Sort-Object -Unique)
+            $loadedFiles.Count | Should -BeGreaterThan 0
+            $tooLarge = @(foreach ($file in $loadedFiles) {
+                    $text = [System.IO.File]::ReadAllText((Join-Path $templateFolder $file))
+                    $deployedLength = $text.Length + 83 * [regex]::Matches($text, [regex]::Escape($placeholder)).Count
+                    if ($deployedLength -gt 131072) {
+                        "$file ($($text.Length) characters, up to $deployedLength once the scope is replaced)"
+                    }
+                })
+            $tooLarge | Should -BeNullOrEmpty -Because "a policy set definition close to the limit should be loaded from a copy without insignificant whitespace: run [` ./src/scripts/Update-MinifiedPolicySetDefinitions.ps1 -Name <file name without .json> `] and load generated/<file name>.min.json in initiatives.bicep"
+        }
+    }
+
     AfterAll {
         # These are not the droids you are looking for... 
     }
